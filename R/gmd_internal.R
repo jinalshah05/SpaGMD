@@ -1,132 +1,286 @@
-KPD <- function(K, thres = 1e-9){
 
-  values <- eigen(K)$values
-  vectors <- eigen(K)$vectors
-  values.new <- values
-  values.new[values.new <= thres] <- (values.new[values.new > thres])[sum(values.new>thres)]/2
-  K.new <- vectors%*%diag(values.new)%*%t(vectors)
-  return( (K.new + t(K.new))/2)
+# ============================================================
+# Internal numerical functions for SpaGMD
+#
+#
+# GMD returns:
+#   U: left generalized singular vectors
+#   V: right generalized singular vectors
+#   D: generalized singular values
+#   H: corrected row-side operator
+#   Q: corrected column-side operator
+#   X: matrix used in the decomposition
+# ============================================================
 
+
+# ------------------------------------------------------------
+# 1. Positive-definite correction
+# ------------------------------------------------------------
+
+.KPD_eig <- function(K, thres = 1e-9,
+                     check_negative = FALSE,
+                     matrix_name = "K") {
+
+  K <- as.matrix(K)
+
+  if (!is.numeric(K) || nrow(K) != ncol(K) ||
+      any(!is.finite(K))) {
+    stop(matrix_name, " must be a finite square numeric matrix.")
+  }
+
+  if (length(thres) != 1L || !is.numeric(thres) ||
+      !is.finite(thres) || thres < 0) {
+    stop("thres must be a finite nonnegative scalar.")
+  }
+
+  if (!isTRUE(all.equal(K, t(K), tolerance = 1e-8))) {
+    stop(matrix_name, " must be symmetric.")
+  }
+
+  K <- (K + t(K)) / 2
+  E <- eigen(K, symmetric = TRUE)
+  values <- E$values
+
+  if (check_negative && min(values) < -1e-5) {
+    stop(matrix_name, " has an eigenvalue below -1e-5.")
+  }
+
+  keep <- which(values > thres)
+
+  if (length(keep) == 0L) {
+    stop(matrix_name, ": no eigenvalue exceeds thres; ",
+         "the original KPD correction is undefined in this case")
+  }
+  if (length(keep) < length(values)) {
+    #  KPD rule: replace low eigenvalues with
+    # half the smallest eigenvalue that exceeds the threshold.
+    replacement <- values[keep[length(keep)]] / 2
+    values[values <= thres] <- replacement
+
+    weighted_vectors <- sweep( E$vectors, 2L, sqrt(values), "*")
+    K <- tcrossprod(weighted_vectors)
+    K <- (K + t(K)) / 2
+  }
+
+  list(
+    K = K,
+    values = values,
+    vectors = E$vectors
+  )
 }
 
 
-
-#--------------------------------------------
-# Part I: GMD function
-
-get_uv = function(X, H, Q, u_0, v_0){
-
-  u = X%*%Q%*%v_0/as.numeric(sqrt(t(v_0)%*%t(Q)%*%t(X)%*%H%*%X%*%Q%*%v_0))
-  v = t(X)%*%H%*%u/as.numeric(sqrt(t(u)%*%t(H)%*%X%*%Q%*%t(X)%*%H%*%u))
-
-  return(list(u = u, v = v))
-
+KPD <- function(K, thres = 1e-9) {
+  .KPD_eig(K, thres = thres)$K
 }
 
 
-GMD = function(X, H, Q, K, scale = F, svd = T){
+# ------------------------------------------------------------
+# 2. One generalized power-iteration update
+# ------------------------------------------------------------
 
-  n = dim(X)[1]
-  p = dim(X)[2]
+get_uv <- function(X, H, Q, u_0, v_0) {
 
-  if(min(eigen(H)$values) < -1e-5 || min(eigen(Q)$values) < -1e-5){
+  # u_0 retained for compatibility with original algorithm.
+  #the update uses v_0, while u_0 is used by GMD to assess convergence.
 
-    stop("H or Q is close to singular")
+  a <- X %*% (Q %*% v_0)
 
+  u_norm2 <- as.numeric( crossprod(a, H %*% a))
+
+  if (!is.finite(u_norm2) || u_norm2 <= 0) {
+    stop("Cannot update u: invalid H-weighted norm.")
+  }
+
+  u <- a / sqrt(u_norm2)
+
+  b <- crossprod(X, H %*% u)
+
+  v_norm2 <- as.numeric( crossprod(b, Q %*% b))
+
+  if (!is.finite(v_norm2) || v_norm2 <= 0) {
+    stop("Cannot update v: invalid Q-weighted norm.")
+  }
+
+  d <- sqrt(v_norm2)
+  v <- b / d
+
+  # d = u' H X Q v, so GMD does not have to recompute that product.
+  list(u = u, v = v, d = d)
+}
+
+
+# ------------------------------------------------------------
+# 3. Internal generalized matrix decomposition
+# ------------------------------------------------------------
+
+GMD <- function(X, H, Q,
+                K = NULL,
+                scale = FALSE,
+                svd = TRUE,
+                tol = 1e-3,
+                max_iter = 10000L,
+                kpd_threshold = 2e-3) {
+
+  X <- as.matrix(X)
+  H <- as.matrix(H)
+  Q <- as.matrix(Q)
+
+  if (!is.numeric(X) || any(!is.finite(X))) {
+    stop("X must be a finite numeric matrix.")
+  }
+
+  n <- nrow(X)
+  p <- ncol(X)
+
+  if (!identical(dim(H), c(n, n))) {
+    stop("H must be an n x n matrix.")
+  }
+
+  if (!identical(dim(Q), c(p, p))) {
+    stop("Q must be a p x p matrix.")
   }
 
 
-  H <- KPD(H, thres = 2e-3)
-  Q <- KPD(Q, thres = 2e-3)
+  # Correct/check H and Q only once each.
+  H_result <- .KPD_eig(
+    H,
+    thres = kpd_threshold,
+    check_negative = TRUE,
+    matrix_name = "H"
+  )
 
-  # bias-correction
-  # eigen.H = eigen(H)
-  # values.H = eigen.H$values
-  # vectors.H = eigen.H$vectors
-  # L.H = vectors.H[,values.H > 0]%*%diag(sqrt(values.H[values.H > 0]))%*%t(vectors.H[, values.H > 0])
-  # L.H.inv = vectors.H[,values.H > 0]%*%diag(1/sqrt(values.H[values.H > 0]))%*%t(vectors.H[, values.H > 0])
-  sm.H <- chol(H)
-  sm.Q <- chol(Q)
+  Q_result <- .KPD_eig(
+    Q,
+    thres = kpd_threshold,
+    check_negative = TRUE,
+    matrix_name = "Q"
+  )
 
+  H <- H_result$K
+  Q <- Q_result$K
 
-  if(scale == TRUE){
+  # ----------------------------------------------------------
+  # Optional generalized scaling
+  # ----------------------------------------------------------
 
-    eigen.Q = eigen(Q)
-    values.Q = eigen.Q$values[eigen.Q$values > 0]
-    vectors.Q = eigen.Q$vectors[, eigen.Q$values > 0]
-    #L.Q = vectors.Q%*%diag(sqrt(values.Q))
-    #L.Q.inv = diag(1/sqrt(values.Q))%*%t(vectors.Q)
-
-    Q = Q/values.Q[1]
-    L.Q = vectors.Q%*%diag(sqrt(values.Q/values.Q[1]))
-    L.Q.inv = diag(1/sqrt(values.Q/values.Q[1]))%*%t(vectors.Q)
-
-    #X = t(L.H.inv)%*%scale(t(L.H)%*%X%*%vectors.Q)%*%t(vectors.Q)*sqrt(n/(n-1))
-    X = solve(sm.H)%*%scale(sm.H%*%X%*%vectors.Q)%*%t(vectors.Q)*sqrt(n/(n-1))
-
+  if (scale || svd) {
+    sm.H <- chol(H)
   }
 
+  if (scale) {
+    if (n < 2L) stop("scale = TRUE requires n >= 2")
 
-  if(svd == T){
+    # Reuse eigenvectors/eigenvalues from Q's KPD correction.
+    vectors.Q <- Q_result$vectors
+    leading.Q <- Q_result$values[1L]
 
+    Q <- Q / leading.Q
 
-    #X.svd = svd(t(L.H)%*%X%*%L.Q)
-    X.svd = svd(sm.H%*%X%*%t(sm.Q))
-    #U = t(L.H.inv)%*%X.svd$u
-    U = solve(sm.H)%*%X.svd$u
-    #V = t(L.Q.inv)%*%X.svd$v
-    V = solve(sm.Q)%*%X.svd$v
-    D = X.svd$d
+    transformed <- sm.H %*% X %*% vectors.Q
+    transformed <- base::scale(transformed)
 
-
-  }
-
-
-  if(svd == F){
-
-    X_0 = X
-    u_0 = c(1, rep(0,n-1))
-    v_0 = c(1, rep(0,p-1))
-
-    # output matrix/vec
-    U = matrix(0, n, K -1)
-    V = matrix(0, p, K - 1)
-    D = rep(0,K - 1)
-
-
-    for(iter in 1:(K - 1)){
-
-
-      error = 1
-
-      while(error > 1e-3){
-
-        temp.uv = get_uv(X_0, H, Q, u_0, v_0)
-
-        u = temp.uv$u
-        v = temp.uv$v
-
-        error = norm(u - u_0, "2") + norm(v - v_0, "2")
-        #print(error)
-
-        u_0 = u
-        v_0 = v
-
-
-      }
-
-      U[,iter] = u
-      V[,iter] = v
-      d = t(u)%*%H%*%X_0%*%Q%*%v
-      D[iter] =  d
-
-      X_0 = X_0 - u%*%d%*%t(v)
-
+    if (any(!is.finite(transformed))) {
+      stop(
+        "Generalized scaling produced nonfinite values; ",
+        "check for zero-variance transformed columns."
+      )
     }
 
-
+    X <- backsolve(
+      sm.H,
+      transformed %*% t(vectors.Q)
+    ) * sqrt(n / (n - 1))
   }
 
-  return(list(U = U, V = V, D = D, H = H, Q = Q, X = X))
+  # ----------------------------------------------------------
+  # SVD-based GMD (default)
+  # ----------------------------------------------------------
 
+  if (svd) {
+   # Crucially, factor Q AFTER any rescaling above.
+    sm.Q <- chol(Q)
+
+    X.svd <- base::svd(sm.H %*% X %*% t(sm.Q))
+
+    # Solve triangular systems instead of forming explicit inverses.
+    U <- backsolve(sm.H, X.svd$u)
+    V <- backsolve(sm.Q, X.svd$v)
+    D <- X.svd$d
+
+  } else {
+
+    # --------------------------------------------------------
+    # Legacy generalized power iteration
+    # --------------------------------------------------------
+
+    if (is.null(K) || length(K) != 1L || !is.numeric(K) || !is.finite(K) ||
+        K != floor(K) || K < 2L || K - 1L > min(n, p)) {
+      stop(
+        "For svd = FALSE, K - 1 must be ",
+        "between 1 and min(n, p)."
+      )
+    }
+
+    if (length(tol) != 1L || !is.numeric(tol) || !is.finite(tol) || tol <= 0) {
+      stop("tol must be positive.")
+    }
+
+    if (length(max_iter) != 1L ||
+        !is.numeric(max_iter) ||
+        !is.finite(max_iter) ||
+        max_iter < 1L ||
+        max_iter != floor(max_iter)) {
+      stop("max_iter must be a positive integer.")
+    }
+
+    X_0 <- X
+    u_0 <- c(1, rep(0, n - 1L))
+    v_0 <- c(1, rep(0, p - 1L))
+    k <- as.integer(K - 1L)
+
+    U <- matrix(0, n, k)
+    V <- matrix(0, p, k)
+    D <- numeric(k)
+
+    for (iter in seq_len(k)) {
+
+      error <- Inf
+      for (step in seq_len(max_iter)) {
+
+        update <- get_uv(X_0, H, Q, u_0, v_0)
+
+        u <- update$u
+        v <- update$v
+
+        error <- sqrt(sum((u - u_0)^2)) +sqrt(sum((v - v_0)^2))
+        u_0 <- u
+        v_0 <- v
+        if (error <= tol) break
+      }
+
+      if (error > tol) {
+        stop(
+          "Power iteration failed to converge for ",
+          "component ", iter, "."
+        )
+      }
+
+      U[, iter] <- u
+      V[, iter] <- v
+      D[iter] <- update$d
+
+      X_0 <- X_0 - update$d * tcrossprod(u, v)
+    }
+  }
+
+  list(
+    U = U,
+    V = V,
+    D = D,
+    H = H,
+    Q = Q,
+    X = X
+  )
 }
+

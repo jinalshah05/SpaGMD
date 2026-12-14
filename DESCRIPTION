@@ -1,13 +1,24 @@
 Package: SpaGMD
-Title: What the Package Does (One Line, Title Case)
-Version: 0.0.0.9000
-Authors@R: 
-    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
-Description: What the package does (one paragraph).
+Title: Spatially Guided Matrix Denoising for Spatial Transcriptomics
+Version: 0.0.0.9001
+Authors@R: person("Jinal", "Shah", email = "REPLACE_WITH_YOUR_EMAIL@example.org", role = c("aut", "cre"))
+Description: Denoise spatial transcriptomics expression matrices through a
+    spatially guided generalized matrix decomposition. Includes a high-level
+    interface for selecting a distance-based bandwidth and a reconstruction
+    rank, plus a bundled breast-cancer count dataset for demonstration.
+    The numerical GMD implementation is maintained in the package's internal
+    code.
 License: MIT + file LICENSE
-Config/roxygen2/version: 8.1.1
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-Suggests: 
+Config/roxygen2/version: 8.1.1
+Depends: R (>= 4.1.0)
+Suggests:
+    knitr,
+    rmarkdown,
     testthat (>= 3.0.0)
+VignetteBuilder: knitr
 Config/testthat/edition: 3
+URL: https://github.com/jinalshah05/SpaGMD
+BugReports: https://github.com/jinalshah05/SpaGMD/issues
+NeedsCompilation: no
