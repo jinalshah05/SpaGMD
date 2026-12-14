@@ -23,13 +23,16 @@ coordinates in the \strong{same spot order} as the rows of \code{X}.}
 \item{bandwidth}{\code{"median"}, \code{"q80"}, or a single positive numeric bandwidth.
 Named bandwidths use pairwise Euclidean distances between spots.}
 
-\item{rank}{\code{"cum80"}, \code{"cum90"}, \code{"cum95"}, or an integer component count.
-Cumulative ranks use the proportions of squared generalized singular values.}
+\item{rank}{numeric cumulative variance threshold strictly between 0 and 1.}
 
 \item{scale_coords}{Whether to rescale both coordinate axes by the same
 factor (the maximum coordinate range). Defaults to \code{TRUE}.}
 
 \item{return_fit}{Return the full decomposition as \code{fit} (default \code{FALSE}).}
+
+\item{jitter}{Positive diagonal regularization added to the
+Gaussian spatial covariance matrix to improve numerical stability.
+Default is 1e-8.}
 }
 \value{
 A list with \code{Mhat} (denoised spots-by-genes matrix), \code{h}, \code{rank_k},
@@ -49,8 +52,9 @@ interface, not a replacement for the numerical functions in
 }
 \examples{
 set.seed(1)
-coordinates <- cbind(x = rep(1:4, each = 3), y = rep(1:3, times = 4))
+coordinates <- cbind(x = rep(1:4, each = 3),
+                     y = rep(1:3, times = 4))
 X <- matrix(rnorm(12 * 8), nrow = 12, ncol = 8)
-result <- SpaGMD(X, coordinates, bandwidth = "median", rank = "cum90")
-dim(result$Mhat)
+result <- SpaGMD(X, coordinates,
+                 bandwidth = "median", rank = 0.90)
 }

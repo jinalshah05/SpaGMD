@@ -1,11 +1,10 @@
-#' Breast cancer spatial transcriptomics counts
+#' Breast cancer spatial transcriptomics count matrix
 #'
-#' Raw gene-by-spot count matrix from a breast cancer spatial
-#' transcriptomics dataset.
+#' A raw gene-expression count matrix from a human breast cancer
+#' spatial transcriptomics dataset.
 #'
 #' @format A matrix with genes in rows and spatial spots in columns.
-#' @usage data(rawcount)
-#' @name Layer2_BC_Count
+#' @source Add the original dataset publication and URL here.
 #' @docType data
-#' @keywords datasets
+#' @name rawcount
 NULL

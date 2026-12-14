@@ -80,10 +80,11 @@ The returned list includes `Mhat` (denoised spots x genes expression), `h` (band
 
 The spatial covariance is formed from the Gaussian kernel `exp(-d^2 / (2(h*c)^2))`, with a small positive diagonal jitter for numerical stability; the corresponding inverse is the spatial precision matrix. This is **not** a spatial moving average of neighboring gene expression values.
 
-## Further documentation
+## Vignette
 
-- Tutorial: `vignette("getting-started", package = "SpaGMD")`
-- Main function: `?SpaGMD`
+For a detailed introduction to SpaGMD, including the statistical framework,
+data preprocessing, and a step-by-step breast cancer example, see the
+[Getting Started vignette](https://github.com/jinalshah05/SpaGMD/main/vignettes/getting-started.Rmd).
 
 ## Citation and development
 
