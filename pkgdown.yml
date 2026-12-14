@@ -1,0 +1,9 @@
+pandoc: 3.8.3
+pkgdown: 2.2.1
+pkgdown_sha: ~
+articles:
+  getting_started_SpaGMD: getting_started_SpaGMD.html
+last_built: 2026-12-14T21:14Z
+urls:
+  reference: https://jinalshah05.github.io/SpaGMD/reference
+  article: https://jinalshah05.github.io/SpaGMD/articles
